@@ -61,3 +61,24 @@ test('离线 PDF 双页显示、跨页搜索和缩放', async ({ page, context }
   await expect(page.locator('#zoomInfo')).toHaveText('120%');
   await expect.poll(width).toBeGreaterThan(initial * 1.18);
 });
+
+test('中文段尾重排保留原文和选择位置，不让单字与句号独占末行', async ({ page }) => {
+  await page.setViewportSize({ width: 1920, height: 1050 });
+  const lines = Array.from({ length: 12 }, (_, i) => '春夏秋冬'.repeat(10).slice(0, 25 + i) + '。');
+  const text = ['第一章 四季', ...lines].join('\n\n');
+  await importBook(page, { name: 'seasons.txt', mimeType: 'text/plain', buffer: Buffer.from(text) }, '1 章');
+  const paragraphs = page.locator('#flow p');
+  for (const mode of ['2', '1', '3', '2']) {
+    await page.keyboard.press(mode);
+    await expect(paragraphs).toHaveText(lines);
+    const split = await paragraphs.evaluateAll(nodes => nodes.filter(p => {
+      const range = document.createRange();
+      const node = p.firstChild;
+      range.setStart(node, node.length - 3);
+      range.setEnd(node, node.length);
+      const rects = range.getClientRects();
+      return Math.abs(rects[0].top - rects[rects.length - 1].top) > 10;
+    }).map(p => p.textContent));
+    expect(split).toEqual([]);
+  }
+});

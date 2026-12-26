@@ -34,8 +34,11 @@ function put(key,v){
 }
 function forget(key){mem.delete(key);try{localStorage.removeItem(NS+key)}catch{}}
 function limit(x,min,max){return Math.max(min,Math.min(max,x))}
-const defaults={mode:'double',theme:'paper',face:'宋体',font:0,leading:1.94,padding:0,auto:true};
-const prefs={...defaults,...read('prefs',{})};
+const defaults={mode:'double',theme:'paper',face:'宋体',font:0,leading:1.8,padding:0,auto:true,motion:true};
+const savedPrefs=read('prefs',{});
+const prefs={...defaults,...savedPrefs};
+// Older versions saved every default when any preference changed.
+if(savedPrefs.motion===undefined&&prefs.leading===1.94)prefs.leading=defaults.leading;
 let pdf=null,pdfEpoch=0,pdfObserver,pdfSlots=[],pdfTexts=new Map(),pdfZoom=1,pdfRatio=0,pdfLeft=0;
 let book,chapters,total,parts,part,first,last,marks=[],pos=0,page=0,colCount=1,pitch=0,scrolling=false;
 let pageOffsets=[],nodes=[],heads=[],nodesByChapter=[],tab='',sidebar='',focusRange=null,chosen=null,flashTimer;
@@ -71,11 +74,37 @@ function save(){
 }
 function later(){clearTimeout(delaySave);delaySave=setTimeout(save,150)}
 function rememberMarks(){put(markKey(),marks)}
-function wake(schedule=false){
- body.classList.remove('quiet');clearTimeout(quietTimer);
- if(schedule&&prefs.auto&&!side.open&&!modal.open)quietTimer=setTimeout(()=>{
-  if(tools.hidden&&!side.open&&!modal.open&&getSelection().isCollapsed&&!document.querySelector('.chrome :focus-visible'))body.classList.add('quiet')
+function scheduleHide(){
+ clearTimeout(quietTimer);
+ if(!prefs.auto||body.classList.contains('quiet')||side.open||modal.open)return;
+ quietTimer=setTimeout(()=>{
+  if(tools.hidden&&!side.open&&!modal.open&&getSelection().isCollapsed&&
+     !document.querySelector('.chrome:is(:active,:focus-visible),.chrome :is(:active,:focus-visible)')){
+    body.classList.add('quiet');
+  }
  },4000);
+}
+function wake(){body.classList.remove('quiet');scheduleHide()}
+for(const dialog of [side,modal])dialog.addEventListener('close',scheduleHide);
+document.addEventListener('focusin',e=>{if(e.target.closest('.chrome'))wake()});
+document.addEventListener('focusout',scheduleHide);
+document.addEventListener('pointerup',scheduleHide);
+
+// The page position changes immediately. Animate only the visible viewport,
+// never slide the entire multi-column book across the screen.
+const reducedMotion=matchMedia('(prefers-reduced-motion: reduce)');
+let pageMotion,lastTurn=-Infinity;
+function stopMotion(){pageMotion?.cancel();pageMotion=null}
+reducedMotion.addEventListener('change',stopMotion);
+function showTurn(dir){
+ if(scrolling||!prefs.motion||reducedMotion.matches||!win.animate)return;
+ const now=performance.now(),rapid=now-lastTurn<145;
+ lastTurn=now;
+ if(rapid)return;
+ pageMotion=win.animate([
+  {opacity:.7,transform:'translateX('+(dir*(pdf?0:5))+'px)'},
+  {opacity:1,transform:'translateX(0)'}
+ ],{duration:145,easing:'cubic-bezier(.18,.64,.28,1)'});
 }
 function updateTheme(){
  dom.dataset.theme=prefs.theme;
@@ -151,8 +180,33 @@ function firstChar(t,past){
 }
 function elementAt(at){return nodes[upper(nodes,at,n=>n._offset)]}
 function pageAt(at){return upper(pageOffsets,at)}
+// Preserve text nodes and note offsets. Only tune Chinese paragraphs where
+// the final three characters still break across lines after native wrapping.
+function refineLineEnds(fs){
+ const tail=new Range(),candidates=[];
+ for(const p of nodes){
+  if(p.tagName!=='P')continue;
+  p.classList.remove('compact','loose');
+  const t=p.firstChild.data;
+  if(t.length<8||t.includes('\n'))continue;
+  const match=t.slice(-15).match(/(?:\p{Script=Han}\p{P}{0,2}){3}$/u);
+  if(match)candidates.push({p,start:t.length-match[0].length});
+ }
+ function split({p,start}){
+  const n=p.firstChild;
+  tail.setStart(n,start);tail.setEnd(n,n.length);
+  const r=tail.getClientRects();
+  return r.length>1&&Math.abs(r[0].top-r[r.length-1].top)>fs/2;
+ }
+ // Batch layout reads before writes. First try fitting the ending on the
+ // preceding line. Otherwise let a few more characters wrap with it.
+ const short=candidates.filter(split);
+ for(const {p} of short)p.classList.add('compact');
+ const remaining=short.filter(split);
+ for(const {p} of remaining)p.classList.replace('compact','loose');
+}
 function layout(target=pos){
- if(!book)return;resizing=false;cancelAnimationFrame(scrollFrame);aligned=true;clearSelection();
+ if(!book)return;stopMotion();resizing=false;cancelAnimationFrame(scrollFrame);aligned=true;clearSelection();
  const mode=prefs.mode==='double'&&!wide()?'single':prefs.mode;
  scrolling=mode==='scroll';colCount=mode==='double'?2:1;
  body.classList.toggle('double',colCount===2);body.classList.toggle('scroll',scrolling);
@@ -176,6 +230,7 @@ function layout(target=pos){
  for(const b of $$('[data-mode]')){b.disabled=b.dataset.mode==='double'&&!wide();b.setAttribute('aria-pressed',String(b.dataset.mode===mode))}
  pageOffsets=[];
  if(pdf){pdfLayout(target);return}
+ refineLineEnds(fs);
  if(!scrolling){
    const x0=flow.getBoundingClientRect().left;
    const index=rect=>Math.max(0,Math.floor(((rect.left+rect.right)*.5-x0+inset)/pitch));
@@ -199,6 +254,7 @@ function layout(target=pos){
  drawHighlights();
 }
 function go(to,close=true){
+ stopMotion();
  if(close&&side.open)side.close();clearSelection();
  to=limit(Math.floor(to)||0,0,total-1);
  if(pdf){pdfGoto(to);return}
@@ -263,9 +319,9 @@ function updateView(){
 }
 function turn(dir){
  if(side.open||modal.open)return;
- if(pdf&&!scrolling){if((dir<0&&atStart())||(dir>0&&atEnd())){toast(dir<0?'已经是第一页':'已读至文件末尾',1100);return}go((page+dir*colCount)*STRIDE);wake(true);return}
  if((dir<0&&atStart())||(dir>0&&atEnd())){toast(dir<0?'已经是第一页':'已读至本书末尾',1150);return}
- if(scrolling){
+ if(pdf&&!scrolling)go((page+dir*colCount)*STRIDE);
+ else if(scrolling){
    if(dir===1&&lowEdge())go(chapters[last+1].start);
    else if(dir===-1&&win.scrollTop<1)go(chapters[first].start-1);
    else win.scrollBy({top:dir*(win.clientHeight-parseFloat(getComputedStyle(flow).fontSize)*prefs.leading*1.27)});
@@ -275,13 +331,13 @@ function turn(dir){
   else if(next>=pageOffsets.length)go(chapters[last+1].start);
   else go(pageOffsets[next]);
  }
- wake(true)
+ showTurn(dir);scheduleHide()
 }
 function changeChapter(d){
  if(pdf){go(limit(ciAt()+d,0,pdf.count-1)*STRIDE);return}
  const ci=ciAt();
  if(!ci&&d<0)go(0);else if(chapters[ci+d])go(chapters[ci+d].start);
- wake(true)
+ scheduleHide()
 }
 function resize(){
  if(!book)return;resizing=true;clearTimeout(resizeTimer);
@@ -292,7 +348,7 @@ win.addEventListener('scroll',()=>{
  if(!scrolling||resizing||aligned)return;
  cancelAnimationFrame(scrollFrame);scrollFrame=requestAnimationFrame(()=>{
   if(resizing||aligned||!scrolling)return;
-  pos=scrollPos();updateView();later();wake(true)
+  pos=scrollPos();updateView();later();scheduleHide()
  });
 },{passive:true});
 window.addEventListener('resize',resize);
@@ -413,7 +469,7 @@ function pdfScroll(){
  if(scrolling){page=lowEdge()?pdf.count-1:upper(pdfSlots,y+Math.min(50,win.clientHeight*.15),s=>s.offsetTop);pos=page*STRIDE}
  const slot=pdfSlots[page];pdfRatio=slot?limit((y-slot.offsetTop)/slot.offsetHeight,0,1):0;
  pdfLeft=win.scrollLeft/Math.max(1,win.scrollWidth);
- updatePDFView();later();wake(true)
+ updatePDFView();later();scheduleHide()
 }
 function updatePDFView(){
  $('pages').title='';
@@ -495,7 +551,10 @@ function inspectSelection(){
  tools.style.top=limit(box.top<65?box.bottom+10:box.top-tools.offsetHeight-9,5,innerHeight-tools.offsetHeight-4)+'px';
 }
 let selectWait;
-document.addEventListener('selectionchange',()=>{clearTimeout(selectWait);selectWait=setTimeout(inspectSelection,120)});
+document.addEventListener('selectionchange',()=>{
+ if(getSelection().isCollapsed)scheduleHide();else wake();
+ clearTimeout(selectWait);selectWait=setTimeout(inspectSelection,120)
+});
 tools.onpointerdown=e=>e.preventDefault();
 $('highlight').onclick=()=>{if(chosen){saveMark(chosen);clearSelection()}};
 $('comment').onclick=()=>{if(chosen)editNote(chosen)};
@@ -694,12 +753,16 @@ function settings(){
  }else{
    addRow('字体',Object.fromEntries(Object.keys(fonts).map(k=>[k,k])),prefs.face,f=>setPref('face',f));
    stepper('字号',()=>getComputedStyle(flow).fontSize,()=>setPref('font',prefs.font-1),()=>setPref('font',prefs.font+1),()=>prefs.font<=-4,()=>prefs.font>=10);
-   stepper('行距',()=>prefs.leading.toFixed(2),()=>setPref('leading',Math.round((prefs.leading-.1)*100)/100),()=>setPref('leading',Math.round((prefs.leading+.1)*100)/100),()=>prefs.leading<=1.45,()=>prefs.leading>=2.3);
+   stepper('行距',()=>prefs.leading.toFixed(2),()=>setPref('leading',Math.max(1.45,Math.round((prefs.leading-.1)*100)/100)),()=>setPref('leading',Math.min(2.3,Math.round((prefs.leading+.1)*100)/100)),()=>prefs.leading<=1.45,()=>prefs.leading>=2.3);
    stepper('页边距',()=>Math.round(parseFloat(getComputedStyle(paper).getPropertyValue('--inset')))+'px',()=>setPref('padding',prefs.padding-1),()=>setPref('padding',prefs.padding+1),()=>prefs.padding<=-2,()=>prefs.padding>=3)
  }
- const more=group(),l=el('label','check'),cb=el('input');cb.type='checkbox';cb.checked=prefs.auto;
- cb.onchange=()=>{prefs.auto=cb.checked;put('prefs',prefs);wake()};
- l.append(cb,'阅读时自动隐藏工具栏');more.append(l,el('p','hint','移动鼠标或轻点页面中央即可唤出工具栏。'));
+ const more=group();
+ for(const [key,label] of [['auto','阅读时自动隐藏工具栏'],['motion','翻页动画']]){
+  const l=el('label','check'),cb=el('input');cb.type='checkbox';cb.checked=prefs[key];
+  cb.onchange=()=>{prefs[key]=cb.checked;put('prefs',prefs);wake()};
+  l.append(cb,label);more.append(l);
+ }
+ more.append(el('p','hint','移动鼠标或轻点页面中央即可唤出工具栏。'+(reducedMotion.matches?'系统已启用减少动态效果，翻页动画暂停。':'')));
  const foot=el('div','spread');
  foot.append(btn('恢复默认',()=>{Object.assign(prefs,defaults);pdfZoom=1;put('prefs',prefs);updateTheme();layout(pos);settings()},'link'),btn('快捷键与帮助',help,'link','help'));panel.append(foot)
 }
@@ -868,6 +931,7 @@ seek.onchange=()=>{tip.hidden=true;go(seekTo());seek.blur()};seek.onblur=()=>{ti
 function toggleChrome(){if(body.classList.contains('quiet'))wake();else{body.classList.add('quiet');clearTimeout(quietTimer)}}
 let down=null,touchAt=0,skipClick=0,wheelTime=0,acc=0;
 paper.addEventListener('pointerdown',e=>{
+ stopMotion();
  if(e.target.closest('button'))return;
  down=[e.clientX,e.clientY,Date.now(),e.pointerType,!getSelection().isCollapsed];if(e.pointerType==='touch')touchAt=Date.now()
 });
@@ -892,7 +956,7 @@ paper.addEventListener('click',e=>{
  if(scrolling||x>.405&&x<.595)toggleChrome();else turn(x<.5?-1:1)
 });
 document.addEventListener('pointermove',e=>{
- if(e.pointerType!=='touch'&&Date.now()-touchAt>600)wake(!e.target.closest('header,footer,dialog,.chrome,#tools'))
+ if(e.pointerType!=='touch'&&Date.now()-touchAt>600)wake()
 });
 document.addEventListener('wheel',e=>{
  if(side.open||modal.open||e.ctrlKey||e.metaKey||e.target.closest('header,footer')||!getSelection().isCollapsed)return;
@@ -926,7 +990,7 @@ document.addEventListener('keydown',e=>{
  const act=actions[k]||actions[k.toLowerCase()];if(act){e.preventDefault();act()}
 });
 const restoreId=read('last',embedded.id);
-mount(embedded);findTerm='';
+mount(embedded);findTerm='';scheduleHide();
 dbRequest('meta').then(all=>{
  for(const b of all)imported.set(b.id,b);
  if(imported.has(restoreId)&&!side.open&&!modal.open)selectBook(restoreId,true)
