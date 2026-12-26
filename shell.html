@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="zh-CN">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="referrer" content="no-referrer">
+<meta name="color-scheme" content="light dark">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' blob: 'wasm-unsafe-eval'; worker-src blob:; font-src blob: data:; style-src 'unsafe-inline'; img-src blob: data:; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<title>松间 · 小说阅读器</title>
+<style>@@STYLE@@@@PDFCSS@@</style>
+</head>
+<body>
+@@ICONS@@
+<template id="illustration">@@ART@@</template>
+<header class="chrome" id="top">
+  <button class="brand" id="library" title="打开书架，导入小说" aria-label="书架">
+    <svg viewBox="0 0 40 34" fill="none" aria-hidden="true"><circle cx="24" cy="8" r="5" fill="var(--red)"/><path d="M2 22 12 5l6 10 2.5-4L29 23M8 24l7-10m5 10 9-10 8 10" stroke="currentColor" stroke-linejoin="round" stroke-width="1.9"/><path d="m1 26 13 .5 6 2 7-2 12-.5M7 30l7 .2 6 2 7-2 6-.2" stroke="currentColor" stroke-width="1.5"/></svg>
+    <b>松间</b><span class="shelftxt">书架</span>
+  </button>
+  <div class="readTitle"><b id="bookName"></b><span id="bookVol"></span></div>
+  <nav class="controls" aria-label="阅读工具">
+    <button id="toc" title="章节目录（C）" aria-label="章节目录"><i data-icon="list"></i><span>目录</span></button>
+    <button id="find" title="全文搜索（/）" aria-label="全文搜索"><i data-icon="search"></i></button>
+    <button id="notes" title="书签与笔记（N）" aria-label="书签与笔记"><i data-icon="note"></i><span>笔记</span></button>
+    <b class="sep"></b><button id="style" title="字体、主题与翻页（A）" aria-label="阅读设置">Aa</button>
+    <button id="night" title="切换夜间模式（D）" aria-label="夜间模式"><i data-icon="moon"></i></button>
+    <button id="full" title="全屏阅读（F）" aria-label="全屏阅读"><i data-icon="full"></i></button>
+  </nav>
+</header>
+<main id="stage" aria-label="阅读区">
+ <button class="turn chrome" id="prev" title="上一屏（←）" aria-label="上一屏"><i data-icon="prev"></i></button>
+ <div id="paper">
+  <div class="leaf left" id="left">
+    <div class="running"><span id="r0"></span><span class="hair"></span><button class="mark" id="m0" aria-label="添加书签" title="添加书签（B）"><i data-icon="bookmark"></i></button></div>
+    <div class="folio"><span id="pn0"></span></div>
+  </div>
+  <div class="leaf right" id="right">
+    <div class="running"><span id="r1"></span><span class="hair"></span><button class="mark" id="m1" aria-label="右页添加书签" title="右页添加书签"><i data-icon="bookmark"></i></button></div>
+    <div class="folio"><span id="pn1"></span></div>
+  </div>
+  <div id="window" tabindex="0" role="region" aria-label="正文"><div id="flow"></div><div id="pdfView" hidden></div></div>
+  <div id="end" hidden><div class="floret">❦</div><h2 id="endTitle"></h2><button id="endLink">返回目录</button></div>
+ </div>
+ <button class="turn chrome" id="next" title="下一屏（→）" aria-label="下一屏"><i data-icon="next"></i></button>
+</main>
+<footer class="chrome" id="bottom">
+ <div class="modeRow" id="modes" role="group" aria-label="翻阅方式">
+   <button data-mode="double" aria-label="双页翻页" title="双页翻页（2）"><i data-icon="double"></i><span>双页</span></button>
+   <button data-mode="single" aria-label="单页翻页" title="单页翻页（1）"><i data-icon="single"></i><span>单页</span></button>
+   <button data-mode="scroll" aria-label="连续滚动" title="连续滚动（3）"><i data-icon="scroll"></i><span>滚动</span></button>
+ </div>
+ <div class="pdfCtrl" id="pdfCtrl" hidden><button id="zoomOut" title="缩小">−</button><button id="zoomInfo" title="适合整页">适合</button><button id="zoomIn" title="放大">＋</button></div>
+ <div id="timeline">
+   <button id="prevCh" title="上一章（Shift + ←）" aria-label="上一章"><i data-icon="back"></i></button>
+   <div class="slide"><input type="range" id="seek" max="10000" value="0" min="0" aria-label="全书进度"><output id="tip" hidden></output></div>
+   <button id="nextCh" title="下一章（Shift + →）" aria-label="下一章"><i data-icon="skip"></i></button>
+ </div>
+ <div class="stats"><span id="chapterInfo"></span><span id="pages"></span><span id="pct"></span><button id="help" aria-label="使用帮助" title="使用帮助（?）"><i data-icon="help"></i></button></div>
+</footer>
+<dialog id="side" aria-labelledby="sideTitle">
+ <div class="head"><h2 id="sideTitle"></h2><button id="close" title="关闭" aria-label="关闭"><i data-icon="close"></i></button></div>
+ <div id="sideBody"></div>
+</dialog>
+<dialog id="modal" aria-labelledby="modalTitle"><div class="head"><h2 id="modalTitle"></h2><button id="cancel" aria-label="关闭"><i data-icon="close"></i></button></div><div id="body2"></div></dialog>
+<div id="tools" hidden><button id="highlight"><i data-icon="pen"></i>划线</button><button id="comment"><i data-icon="note"></i>批注</button></div>
+<div id="toast" role="status" aria-live="polite" hidden></div>
+<div id="live" class="sr" role="status" aria-live="polite"></div>
+<input type="file" id="files" accept=".pdf,.epub,.txt,.md,.markdown" multiple hidden>
+<input type="file" id="backupFile" accept=".json" hidden>
+<noscript>此阅读器需要启用浏览器的 JavaScript 才能排版。原书文件仍可独立阅读。</noscript>
+<script type="application/json" id="payload">@@BOOK@@</script>
+<script>@@IMPORT@@</script>
+<script>@@PDF@@</script>
+<script>@@APP@@</script>
+</body></html>

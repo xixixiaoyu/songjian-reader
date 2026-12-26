@@ -1,0 +1,23 @@
+node_modules/
+pdfcore/bundle.js
+pdfcore/layer.css
+__pycache__/
+pack-test/
+test-results/
+playwright-report/
+.DS_Store
+.env
+.env.*
+*.log
+
+# Local library, book drafts, reading history and personal builds
+books/
+local/
+*.epub
+*.pdf
+*.txt
+*.zip
+*.html
+!shell.html
+!songjian.html
+*-阅读记录.json
