@@ -88,8 +88,10 @@
       const data = await content(await pageAt(i));
       return data.items.map(item => item.str).join('');
     }
-    async function paint(i, container, width) {
+    async function paint(i, container, width, signal) {
+      signal?.throwIfAborted();
       const page = await pageAt(i);
+      signal?.throwIfAborted();
       const scale = width / page.getViewport({scale:1}).width;
       const viewport = page.getViewport({scale});
       const height = viewport.height;
@@ -110,17 +112,24 @@
       sheet.append(canvas,layer);
       container.replaceChildren(sheet);
       const transform = [canvas.width / width, 0, 0, canvas.height / height, 0, 0];
+      let renderTask, textLayer;
+      const cancel = () => {
+        renderTask?.cancel();
+        textLayer?.cancel();
+      };
+      signal?.addEventListener('abort', cancel, {once:true});
       try {
-        const [,data] = await Promise.all([
-          page.render({canvas,viewport,transform,background:'#fff'}).promise, content(page)
-        ]);
+        renderTask = page.render({canvas,viewport,transform,background:'#fff'});
+        const [,data] = await Promise.all([renderTask.promise, content(page)]);
+        signal?.throwIfAborted();
         if (!data.items.length || closed) return;
-        const textLayer = new lib.TextLayer({container:layer,viewport,textContentSource:data});
+        textLayer = new lib.TextLayer({container:layer,viewport,textContentSource:data});
         const rotated = viewport.rotation % 180 !== 0;
         layer.style.width = (rotated ? height : width) + 'px';
         layer.style.height = (rotated ? width : height) + 'px';
         await textLayer.render();
       } finally {
+        signal?.removeEventListener('abort', cancel);
         if (!closed) page.cleanup();
       }
     }

@@ -179,9 +179,9 @@ body.pdf .running{left:auto;right:10px;z-index:2;top:8px;height:auto}
 body.pdf .mark{background:var(--surface);box-shadow:0 1px 7px #14170d2e;margin:0;width:36px}
 body.pdf .hair,body.pdf .running>span,body.pdf .folio{display:none}
 #pdfView{flex-direction:row;display:flex;gap:12px;align-items:flex-start;justify-content:safe center;width:max-content;min-width:100%;min-height:100%;margin:auto}
-.scroll #pdfView{flex-direction:column;justify-content:flex-start;align-items:center}
-.pdfpage{flex:none;position:relative;overflow:hidden;background:white;box-shadow:0 1px 5px #12241f24;isolation:isolate}
-body.pdf:not(.scroll) .pdfpage{margin-block:auto}
+#pdfView.stacked{flex-direction:column;justify-content:flex-start;align-items:center}
+.pdfpage{flex:none;position:relative;overflow:hidden;background:var(--surface);box-shadow:0 1px 5px #12241f24;isolation:isolate}
+#pdfView:not(.stacked) .pdfpage{margin-block:auto}
 .pdfpage canvas{display:block}
 [data-theme=night] .pdfpage canvas{filter:brightness(.82)}
 .pdfpage .msg{position:absolute;inset:30% 7% auto;color:#676f68;font-size:15px;text-align:center}
