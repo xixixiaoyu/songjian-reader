@@ -20,6 +20,20 @@ const modes={double:'双页',single:'单页',scroll:'滚动'};
 const themes={paper:['米白','#fcf8ed','#333b32'],white:['纯白','#fff','#212935'],green:['松绿','#e3eedc','#243d2e'],night:['夜间','#1b2929','#dde7df']};
 const fonts={'宋体':'var(--face)','黑体':'"PingFang SC","Microsoft YaHei","Noto Sans CJK SC",sans-serif','楷体':'"Kaiti SC","STKaiti","KaiTi",var(--face)','系统':'system-ui,sans-serif'};
 const NS='songjian.2.',mem=new Map();
+let starting=true,resumeTimer;
+function readerReady(){
+ if(!starting)return;
+ starting=false;clearTimeout(resumeTimer);
+ $('resume').hidden=true;
+ dom.classList.remove('starting');
+ scheduleHide();
+ save();
+}
+function restoreError(error){
+ clearTimeout(resumeTimer);
+ $('resumeStatus').textContent=error.message||'暂时无法恢复上次阅读的书。';
+ $('resume').hidden=false;$('resumeActions').hidden=false;
+}
 let warned=false,toastTimer,delaySave,resizeTimer,quietTimer,scrollFrame=0,aligned=false,resizing=false;
 function toast(message,ms=2100){
  clearTimeout(toastTimer);$('toast').textContent=message;$('toast').hidden=false;toastTimer=setTimeout(()=>$('toast').hidden=true,ms);
@@ -72,14 +86,14 @@ function resolve(a){
 function positionKey(id=book.id){return 'position.'+id}
 function markKey(id=book.id){return 'marks.'+id}
 function save(){
- clearTimeout(delaySave);if(!book)return;
+ clearTimeout(delaySave);if(starting||!book)return;
  put(positionKey(),{...anchored(pos),percent:atEnd()?100:pct(pos)});put('last',book.id)
 }
 function later(){clearTimeout(delaySave);delaySave=setTimeout(save,150)}
 function rememberMarks(){put(markKey(),marks)}
 function scheduleHide(){
  clearTimeout(quietTimer);
- if(!prefs.auto||body.classList.contains('quiet')||side.open||modal.open)return;
+ if(starting||!prefs.auto||body.classList.contains('quiet')||side.open||modal.open)return;
  quietTimer=setTimeout(()=>{
   if(tools.hidden&&!side.open&&!modal.open&&getSelection().isCollapsed&&
      !document.querySelector('.chrome:is(:active,:focus-visible),.chrome :is(:active,:focus-visible)')){
@@ -136,7 +150,8 @@ function mount(b){
  marks=marks.map(restoreMark);
  $('prevCh').title='上一章（Shift + ←）';$('nextCh').title='下一章（Shift + →）';
  $('prevCh').setAttribute('aria-label','上一章');$('nextCh').setAttribute('aria-label','下一章');
- pos=resolve(read(positionKey(),null));part=-1;updateTheme();layout(pos);save();
+ pos=resolve(read(positionKey(),null));part=-1;updateTheme();layout(pos);
+ if(starting)readerReady();else save();
 }
 function restoreMark(m){
  const begin=resolve(m.anchor),len=m.end-m.start;
@@ -607,7 +622,7 @@ async function renderSpread(dir){
  jumpPdfScroll();positionPdfMarks();drawHighlights();
  if(focusRange)revealText(focusRange);
  if(dir)showTurn(dir);
- aligned=false;updatePDFView();
+ aligned=false;updatePDFView();readerReady();
 }
 
 async function showPDFpage(i,holder=pdfSlots[i]){
@@ -679,7 +694,7 @@ async function renderScroll(){
   }
  },{root:win,rootMargin:'100% 0px'});
  for(const slot of pdfSlots)watcher.observe(slot);
- requestAnimationFrame(()=>{if(epoch===pdfEpoch){aligned=false;updatePDFView()}})
+ requestAnimationFrame(()=>{if(epoch===pdfEpoch){aligned=false;updatePDFView();readerReady()}})
 }
 function pdfScroll(){
  if(!pdfSlots.length)return;
@@ -1100,11 +1115,12 @@ async function selectBook(id,initial=false){
    const doc=b.kind==='pdf'?await openPdf(b.file,passwordPrompt):null;
    switchBook(b,doc)
  }catch(e){
-  if(!initial)message('打开失败',e.message||'请重新选择文件。')
+  if(initial)restoreError(e);
+  else message('打开失败',e.message||'请重新选择文件。')
  }finally{busy=false}
 }
 async function handleFiles(list,prior=null){
- if(!list.length||busy)return;
+ if(starting||!list.length||busy)return;
  busy=true;toast('正在读取本地文件…',70000);
  let doc;
  try{
@@ -1196,7 +1212,7 @@ document.addEventListener('pointermove',e=>{
  if(e.pointerType!=='touch'&&Date.now()-touchAt>600)wake()
 });
 document.addEventListener('wheel',e=>{
- if(side.open||modal.open||e.ctrlKey||e.metaKey||e.target.closest('header,footer')||!getSelection().isCollapsed)return;
+ if(starting||side.open||modal.open||e.ctrlKey||e.metaKey||e.target.closest('header,footer')||!getSelection().isCollapsed)return;
  if(scrolling&&(!pdf||Math.abs(e.deltaY)>=Math.abs(e.deltaX))){
   if(!pdf&&((lowEdge()&&e.deltaY>0&&!atEnd())||(win.scrollTop<1&&e.deltaY<0&&!atStart()))){e.preventDefault();turn(Math.sign(e.deltaY))}
   else if(!win.contains(e.target)){e.preventDefault();win.scrollBy(0,e.deltaY)}
@@ -1211,7 +1227,7 @@ document.addEventListener('wheel',e=>{
  if(Math.abs(acc)>28){turn(Math.sign(acc));acc=Math.sign(acc)*Infinity}
 },{passive:false});
 document.addEventListener('keydown',e=>{
- if(side.open||modal.open||e.metaKey||e.altKey||e.ctrlKey||e.target.matches('input,textarea,select'))return;
+ if(starting||side.open||modal.open||e.metaKey||e.altKey||e.ctrlKey||e.target.matches('input,textarea,select'))return;
  if(!getSelection().isCollapsed&&e.key!=='Escape')return;
  const k=e.key;
  if(k===' '&&e.target.closest('button:focus-visible')&&e.target.closest('button').matches(':focus-visible'))return;
@@ -1227,11 +1243,19 @@ document.addEventListener('keydown',e=>{
  };
  const act=actions[k]||actions[k.toLowerCase()];if(act){e.preventDefault();act()}
 });
+// Opening the embedded book also saves it as the last book. Do that only
+// when it is the requested book, never as a placeholder for IndexedDB.
 const restoreId=read('last',embedded.id);
-mount(embedded);findTerm='';scheduleHide();
+$('resumeRetry').onclick=()=>location.reload();
+$('resumeShelf').onclick=()=>{mount(embedded);library()};
+updateTheme();
 dbRequest('meta').then(all=>{
  for(const b of all)imported.set(b.id,b);
- if(imported.has(restoreId)&&!side.open&&!modal.open)selectBook(restoreId,true)
 }).catch(()=>{});
-document.fonts.ready.then(()=>layout(pos));
+if(!restoreId||restoreId===embedded.id)mount(embedded);
+else{
+ resumeTimer=setTimeout(()=>{$('resume').hidden=false},250);
+ selectBook(restoreId,true);
+}
+document.fonts.ready.then(()=>{if(book&&!pdf)layout(pos)});
 })();

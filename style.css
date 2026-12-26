@@ -5,6 +5,11 @@
 *{box-sizing:border-box}
 [hidden]{display:none!important}
 html,body{height:100%;margin:0;overflow:hidden}
+/* Keep the final reader dimensions available for typesetting during startup. */
+.starting :is(#top,#stage,#bottom){visibility:hidden}
+#resume{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;padding:24px;text-align:center;color:var(--muted)}
+#resumeStatus{line-height:1.7}
+#resume .actions{justify-content:center;color:var(--text)}
 body{display:grid;grid-template-rows:var(--head) minmax(0,1fr) var(--foot);height:100dvh;background:radial-gradient(ellipse at center,transparent 55%,#34463605);-webkit-tap-highlight-color:transparent;overscroll-behavior:none}
 h1,h2,h3,p,blockquote{margin:0}
 button,input,textarea,select{color:inherit;font:inherit}

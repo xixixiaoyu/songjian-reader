@@ -1,13 +1,27 @@
 <!doctype html>
-<html lang="zh-CN">
+<html lang="zh-CN" class="starting">
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="referrer" content="no-referrer">
 <meta name="color-scheme" content="light dark">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' blob: 'wasm-unsafe-eval'; worker-src blob:; font-src blob: data:; style-src 'unsafe-inline'; img-src blob: data:; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
 <title>松间 · 小说阅读器</title>
+<script>
+// Apply the saved background before parsing the inline PDF engine.
+try {
+  const theme=JSON.parse(localStorage.getItem('songjian.2.prefs'))?.theme;
+  if(theme)document.documentElement.dataset.theme=theme;
+} catch {}
+</script>
 <style>@@STYLE@@@@PDFCSS@@</style>
 </head>
 <body>
 @@ICONS@@
+<div id="resume" hidden>
+ <p role="status" id="resumeStatus">正在恢复阅读进度…</p>
+ <div class="actions" id="resumeActions" hidden>
+  <button id="resumeShelf" class="outlined">打开书架</button>
+  <button id="resumeRetry" class="filled">重试</button>
+ </div>
+</div>
 <template id="illustration">@@ART@@</template>
 <header class="chrome" id="top">
   <button class="brand" id="library" title="打开书架，导入小说" aria-label="书架">
