@@ -39,6 +39,9 @@ const savedPrefs=read('prefs',{});
 const prefs={...defaults,...savedPrefs};
 // Older versions saved every default when any preference changed.
 if(savedPrefs.motion===undefined&&prefs.leading===1.94)prefs.leading=defaults.leading;
+let pdfMode='auto',pdfCrop=true,pendingShape=null;
+const pdfModes={auto:'智能',...modes};
+const pdfThemes={white:['原色','#fff','#222'],paper:['米黄','#faf4dd','#2a2a24'],green:themes.green,night:themes.night};
 let pdf=null,pdfEpoch=0,pdfObserver,pdfSlots=[],pdfTexts=new Map(),pdfZoom=1,pdfRatio=0,pdfLeft=0;
 let book,chapters,total,parts,part,first,last,marks=[],pos=0,page=0,colCount=1,pitch=0,scrolling=false;
 let pageOffsets=[],nodes=[],heads=[],nodesByChapter=[],tab='',sidebar='',focusRange=null,chosen=null,flashTimer;
@@ -53,7 +56,7 @@ function partAt(at){return upper(parts,ciAt(at))}
 function pct(at){if(pdf)return pdf.count===1?100:Math.round(1000*ciAt(at)/(pdf.count-1))/10;return total<=1?100:Math.floor(1000*at/(total-1))/10}
 function excerpt(at,len=38){if(pdf)return (pdfTexts.get(ciAt(at))||'').slice(0,len);const c=chapters[ciAt(at)];return c.text.slice(at-c.start,at-c.start+len)}
 function anchored(at){
- const ci=ciAt(at),c=chapters[ci];if(pdf)return {ci,title:c.title,offset:at-c.start,pos:at,ratio:pdfRatio,zoom:pdfZoom,left:pdfLeft};return {ci,title:c.title,offset:at-c.start,sample:excerpt(at,35),pos:at};
+ const ci=ciAt(at),c=chapters[ci];if(pdf)return {ci,title:c.title,offset:at-c.start,pos:at,ratio:pdfRatio,zoom:pdfZoom,left:pdfLeft,mode:pdfMode,crop:pdfCrop};return {ci,title:c.title,offset:at-c.start,sample:excerpt(at,35),pos:at};
 }
 function resolve(a){
  if(!a||!Number.isFinite(a.offset))return 0;
@@ -112,7 +115,11 @@ function updateTheme(){
  $('night').setAttribute('aria-pressed',String(prefs.theme==='night'));
  $('night').title=prefs.theme==='night'?'恢复浅色（D）':'夜间模式（D）';
 }
-function changeTheme(t){prefs.theme=t;updateTheme();put('prefs',prefs)}
+function changeTheme(t){
+ if(prefs.theme===t)return;
+ prefs.theme=t;updateTheme();put('prefs',prefs);
+ if(pdf)layout(pos);
+}
 function mount(b){
  releasePdf();
  clearTimeout(delaySave);clearTimeout(flashTimer);
@@ -207,7 +214,8 @@ function refineLineEnds(fs){
 }
 function layout(target=pos){
  if(!book)return;stopMotion();resizing=false;cancelAnimationFrame(scrollFrame);aligned=true;clearSelection();
- const mode=prefs.mode==='double'&&!wide()?'single':prefs.mode;
+ const requested=pdf?pdfMode:prefs.mode;
+ const mode=requested==='auto'||requested==='double'?(wide()?'double':'single'):requested;
  scrolling=mode==='scroll';colCount=mode==='double'?2:1;
  body.classList.toggle('double',colCount===2);body.classList.toggle('scroll',scrolling);
  const w=paper.clientWidth,h=paper.clientHeight,leaf=w/colCount;
@@ -253,11 +261,11 @@ function layout(target=pos){
  go(target,false);
  drawHighlights();
 }
-function go(to,close=true){
+function go(to,close=true,alignSpread=false){
  stopMotion();
  if(close&&side.open)side.close();clearSelection();
  to=limit(Math.floor(to)||0,0,total-1);
- if(pdf){pdfGoto(to);return}
+ if(pdf){pdfGoto(to,false,alignSpread);return}
  if(partAt(to)!==part){layout(to);return}
  pos=to;
  if(scrolling){
@@ -320,8 +328,17 @@ function updateView(){
 function turn(dir){
  if(side.open||modal.open)return;
  if(pdf&&scrolling&&!pdfObserver)return;
+ if(pdf&&pendingShape){
+  const doc=pdf;
+  pendingShape.then(()=>{if(doc===pdf)turn(dir)});
+  return;
+ }
  if((dir<0&&atStart())||(dir>0&&atEnd())){toast(dir<0?'已经是第一页':'已读至本书末尾',1150);return}
- if(pdf&&!scrolling)go((page+dir*colCount)*STRIDE);
+ if(pdf&&!scrolling){
+  // In automatic mode the previous spread may contain just one landscape page.
+  const step=pdfMode==='auto'&&dir<0?-1:dir*colCount;
+  go((page+step)*STRIDE,true,true);
+ }
  else if(scrolling){
    if(dir===1&&lowEdge())go(chapters[last+1].start);
    else if(dir===-1&&win.scrollTop<1)go(chapters[first].start-1);
@@ -362,6 +379,7 @@ const pdfView=$('pdfView');
 const scrollJobs=new Map();
 let pageBuffer=null;
 function resetPdfLayout(){
+ pendingShape=null;
  pageBuffer?.dispose();pageBuffer=null;
  pdfObserver?.disconnect();pdfObserver=null;
  for(const job of scrollJobs.values())job.abort();
@@ -379,6 +397,8 @@ function mountPdf(b,doc){
  book=b;pdf=doc;total=pdf.count*STRIDE;parts=[0];part=0;first=0;last=doc.count-1;
  chapters=Array.from({length:doc.count},(_,i)=>({title:'第 '+(i+1)+' 页',start:i*STRIDE}));
  const saved=read(positionKey(),null);
+ pdfMode=Object.hasOwn(pdfModes,saved?.mode)?saved.mode:(prefs.mode==='double'?'auto':prefs.mode);
+ pdfCrop=saved?.crop!==false;
  pdfZoom=limit(+saved?.zoom||1,.55,3.5);pdfRatio=+saved?.ratio||0;pdfLeft=+saved?.left||0;
  pos=ciAt(resolve(saved))*STRIDE;
  $('bookName').textContent=b.title;$('bookVol').textContent='PDF　·　'+doc.count+' 页';
@@ -388,15 +408,49 @@ function mountPdf(b,doc){
 }
 function pdfLayout(to){
  resetPdfLayout();
- if(!scrolling)pageBuffer=makePageBuffer(pdf,colCount,pdfZoom);
  pdfGoto(to,true);
 }
-function pdfGoto(to,restore=false){
+// Keep page pairs stable (1–2, 3–4, …). If either page is wide, read that
+// pair one at a time. Going backwards then visits the same pages in reverse.
+async function smartColumns(doc,i){
+ if(!wide()||doc.count<2)return 1;
+ const first=i-i%2;
+ if(first+1>=doc.count)return 1;
+ const sizes=await Promise.all([first,first+1].map(n=>doc.size(n).catch(()=>null)));
+ const half=(win.clientWidth-12)/2;
+ return sizes.every(s=>s&&s.width<s.height&&half>=.8*win.clientHeight*s.width/s.height)?2:1;
+}
+function applyColumns(columns){
+ if(colCount!==columns){
+  colCount=columns;body.classList.toggle('double',columns===2);
+  pageBuffer?.dispose();pageBuffer=null;
+ }
+ if(!pageBuffer)pageBuffer=makePageBuffer(pdf,columns,pdfZoom);
+ for(const b of $$('#modes button')){
+  b.setAttribute('aria-pressed',String(b.dataset.mode===(columns===2?'double':'single')));
+ }
+}
+function pdfGoto(to,restore=false,alignSpread=false){
  const i=ciAt(to),previous=page;
  if(!restore){pdfRatio=0;pdfLeft=0}
- aligned=true;pos=i*STRIDE;page=scrolling?i:Math.floor(i/colCount)*colCount;
- if(!scrolling)renderSpread(restore?0:Math.sign(page-previous));
- else if(restore||!pdfObserver)renderScroll();
+ aligned=true;pos=i*STRIDE;
+ if(!scrolling){
+  page=i-i%colCount;
+  const epoch=++pdfEpoch;
+  const show=columns=>{
+   if(epoch!==pdfEpoch)return;
+   pendingShape=null;applyColumns(columns);
+   page=i-i%columns;
+   if(alignSpread)pos=page*STRIDE;
+   renderSpread(restore?0:Math.sign(page-previous));
+   updatePDFView();later();
+  };
+  if(pdfMode==='auto')pendingShape=smartColumns(pdf,i).then(show);
+  else show(colCount);
+  return;
+ }
+ page=i;
+ if(restore||!pdfObserver)renderScroll();
  else{
    jumpPdfScroll();requestAnimationFrame(()=>{aligned=false});
  }
@@ -407,13 +461,27 @@ function jumpPdfScroll(){
  if(target)win.scrollTop=target.offsetTop+pdfRatio*target.offsetHeight;
  win.scrollLeft=pdfLeft*win.scrollWidth;
 }
+// Place bookmarks beside the outer edges of the fitted sheets. If the
+// page already fills the screen, keep the control within reach.
+function positionPdfMarks(){
+ for(let j=0;j<colCount;j++){
+  const slot=pdfSlots[page+j],bar=$('m'+j).parentElement;
+  bar.style.removeProperty('--mark-x');bar.style.removeProperty('--mark-y');
+  if(!slot||scrolling)continue;
+  const rect=slot.getBoundingClientRect(),leaf=bar.parentElement.getBoundingClientRect();
+  const left=j===0&&colCount===2&&pdfSlots[page+1];
+  const x=limit(left?rect.left-44:rect.right+8,6,innerWidth-42);
+  bar.style.setProperty('--mark-x',Math.round(x-leaf.left)+'px');
+  bar.style.setProperty('--mark-y',Math.max(6,Math.round(rect.top-leaf.top))+'px');
+ }
+}
 function pageSlot(i){
  const slot=el('div','pdfpage');
  slot.dataset.index=i;slot.setAttribute('aria-label','第 '+(i+1)+' 页');
  return slot;
 }
 function setPageSize(slot,size,width){
- slot.style.width=width+'px';
+ slot.box=size;slot.style.width=width+'px';
  slot.style.height=Math.round(width*size.height/size.width)+'px';
 }
 function pageError(slot,error){
@@ -435,6 +503,7 @@ function indexPdfPage(i){
 // One document and one layout per buffer. Keep finished canvas + text layer
 // together, detached from the visible spread until both pages are ready.
 function makePageBuffer(doc,columns,zoom){
+ const options={crop:pdfCrop,theme:prefs.theme};
  const cache=new Map(),budget=24*1024*1024; // pixels, about 96 MiB of RGBA
  const w=Math.max(1,(win.clientWidth-(columns-1)*12)/columns);
  const h=Math.max(1,win.clientHeight),dpr=limit(devicePixelRatio||1,2,3);
@@ -453,7 +522,7 @@ function makePageBuffer(doc,columns,zoom){
  async function paint(i,entry){
   const {slot,controller:{signal}}=entry;
   try{
-   const size=await doc.size(i);
+   const size=await doc.size(i,{...options,signal});
    signal.throwIfAborted();
    const width=Math.max(4,Math.floor(Math.min(w,h*size.width/size.height)*zoom));
    setPageSize(slot,size,width);
@@ -461,7 +530,7 @@ function makePageBuffer(doc,columns,zoom){
    // Active pages always take priority, even when zoom exceeds the cache budget.
    if(!visible(i)&&used()+estimate>budget){cache.delete(i);return}
    entry.pixels=estimate;
-   await doc.paint(i,slot,width,signal);
+   await doc.paint(i,slot,width,signal,size);
    signal.throwIfAborted();
    const canvas=slot.querySelector('canvas');
    entry.pixels=canvas.width*canvas.height;
@@ -535,7 +604,7 @@ async function renderSpread(dir){
   if(!slot.classList.contains('failed'))indexPdfPage(start+j);
  });
  win.style.touchAction=win.scrollWidth>win.clientWidth?'manipulation':'';
- jumpPdfScroll();drawHighlights();
+ jumpPdfScroll();positionPdfMarks();drawHighlights();
  if(focusRange)revealText(focusRange);
  if(dir)showTurn(dir);
  aligned=false;updatePDFView();
@@ -547,7 +616,7 @@ async function showPDFpage(i,holder=pdfSlots[i]){
  scrollJobs.set(holder,controller);
  const view=el('div','sheet');
  try{
-  await pdf.paint(i,view,parseFloat(holder.style.width),controller.signal);
+  await pdf.paint(i,view,parseFloat(holder.style.width),controller.signal,holder.box);
   if(controller.signal.aborted)return;
   holder.classList.remove('failed');clean(holder,view);
   if(holder.isConnected){
@@ -570,7 +639,8 @@ async function renderScroll(){
  for(const job of scrollJobs.values())job.abort();
  scrollJobs.clear();
  const width=Math.max(4,Math.floor(win.clientWidth*pdfZoom));
- const size=await doc.size(target).catch(()=>({width:600,height:800}));
+ const options={crop:pdfCrop,theme:prefs.theme};
+ const size=await doc.size(target,options).catch(()=>({width:600,height:800}));
  if(pdfEpoch!==epoch)return;
  const frag=document.createDocumentFragment();
  const slots=Array.from({length:doc.count},(_,i)=>{
@@ -586,7 +656,7 @@ async function renderScroll(){
  pdfView.classList.add('stacked');
  pdfView.replaceChildren(frag);
  win.style.touchAction=win.scrollWidth>win.clientWidth?'manipulation':'';
- jumpPdfScroll();indexPdfPage(target);drawHighlights();
+ jumpPdfScroll();positionPdfMarks();indexPdfPage(target);drawHighlights();
  if(focusRange&&ciAt(focusRange.start)===target)revealText(focusRange);
  const watcher=pdfObserver=new IntersectionObserver(entries=>{
   if(epoch!==pdfEpoch)return;
@@ -599,7 +669,7 @@ async function renderScroll(){
     clean(slot,el('div','msg','第 '+(i+1)+' 页'));pdfTexts.delete(i);
     continue;
    }
-   doc.size(i).then(s=>{
+   doc.size(i,options).then(s=>{
     if(epoch!==pdfEpoch||!slot.near)return;
     const active=pdfSlots[ciAt()],before=active?.offsetTop;
     setPageSize(slot,s,width);
@@ -620,6 +690,10 @@ function pdfScroll(){
  updatePDFView();later();scheduleHide()
 }
 function updatePDFView(){
+ $('smart').setAttribute('aria-pressed',String(pdfMode==='auto'));
+ $('smart').title=pdfMode==='auto'?'智能翻页已开启':'智能选择单页或双页（0）';
+ $('crop').setAttribute('aria-pressed',String(pdfCrop));
+ $('crop').title=pdfCrop?'显示完整页边（X）':'自动裁白边（X）';
  $('pages').title='';
  $('end').hidden=true;$('chapterInfo').hidden=true;
  for(let j=0;j<colCount;j++){
@@ -866,8 +940,17 @@ function searchPanel(){
  input.onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing){e.preventDefault();clearTimeout(defer);query().then(()=>res.querySelector('button')?.click())}};
  query()
 }
+function toggleCrop(){
+ if(!pdf)return;
+ pdfCrop=!pdfCrop;layout(pos);save();wake();
+}
+$('crop').onclick=toggleCrop;
+$('smart').onclick=()=>setPref('mode',pdfMode==='auto'?(colCount===2?'double':'single'):'auto');
 function setPref(name,val){
  if(name==='mode'&&val==='double'&&!wide()){toast('窗口较窄，已使用单页');return}
+ if(pdf&&name==='mode'){
+  pdfMode=val;layout(pos);save();wake();return;
+ }
  prefs[name]=val;put('prefs',prefs);layout(pos);wake();
 }
 function settings(){
@@ -887,17 +970,22 @@ function settings(){
   a.setAttribute('aria-label','减小'+title);b.setAttribute('aria-label','增大'+title);
   ctrl.append(a,out,b);wrap.append(el('span','',title),ctrl);box.append(wrap);sync()
  };
- const row=addRow('翻阅方式',modes,scrolling?'scroll':colCount===2?'double':'single',m=>setPref('mode',m));
+ const row=addRow('翻阅方式',pdf?pdfModes:modes,pdf?pdfMode:scrolling?'scroll':colCount===2?'double':'single',m=>setPref('mode',m));
+ if(pdf&&pdfMode==='auto'&&wide())row.append(el('p','hint','竖版优先双页。遇到横版或窗口偏窄时，自动改用单页。'));
  if(!wide())row.append(el('div','hint','窗口宽度达到 960 像素后可用双页。'));
- const sw=group(pdf?'阅读背景':'纸张颜色'),pal=el('div','row swatches');
- for(const [k,[label,bg,fg]] of Object.entries(themes)){
+ const sw=group(pdf?'页面配色':'纸张颜色'),pal=el('div','row swatches');
+ for(const [k,[label,bg,fg]] of Object.entries(pdf?pdfThemes:themes)){
   const b=btn(label,()=>{changeTheme(k);settings()},prefs.theme===k?'selected':'');
   b.setAttribute('aria-label',label);b.style.setProperty('--bg',bg);b.style.setProperty('--fg',fg);b.setAttribute('aria-pressed',String(prefs.theme===k));pal.append(b)
  }
  sw.append(pal);
  if(pdf){
+   const trim=group(),label=el('label','check'),check=el('input');
+   check.type='checkbox';check.checked=pdfCrop;check.onchange=toggleCrop;
+   label.append(check,'自动裁白边');
+   trim.append(label,el('p','hint','只缩减显示时的空白边距。按 X 可以对照完整页面。'));
    stepper('缩放',()=>Math.round(pdfZoom*100)+'%',()=>zoom(pdfZoom-.2),()=>zoom(pdfZoom+.2),()=>pdfZoom<=.55,()=>pdfZoom>=3.5);
-   const box=group();box.append(btn(scrolling?'适合页宽':'适合整页',()=>{zoom(1);settings()},'outlined'),el('p','hint','PDF 保留原始字号与版式。放大后可滚动查看页内细节。夜间模式会略微调暗页面。'))
+   const box=group();box.append(btn(scrolling?'适合页宽':'适合整页',()=>{zoom(1);settings()},'outlined'),el('p','hint','夜间配色将浅色纸面转为深底浅字。查看图片、彩色图表时可切回原色。'))
  }else{
    addRow('字体',Object.fromEntries(Object.keys(fonts).map(k=>[k,k])),prefs.face,f=>setPref('face',f));
    stepper('字号',()=>getComputedStyle(flow).fontSize,()=>setPref('font',prefs.font-1),()=>setPref('font',prefs.font+1),()=>prefs.font<=-4,()=>prefs.font>=10);
@@ -912,12 +1000,13 @@ function settings(){
  }
  more.append(el('p','hint','移动鼠标或轻点页面中央即可唤出工具栏。'+(reducedMotion.matches?'系统已启用减少动态效果，翻页动画暂停。':'')));
  const foot=el('div','spread');
- foot.append(btn('恢复默认',()=>{Object.assign(prefs,defaults);pdfZoom=1;put('prefs',prefs);updateTheme();layout(pos);settings()},'link'),btn('快捷键与帮助',help,'link','help'));panel.append(foot)
+ foot.append(btn('恢复默认',()=>{Object.assign(prefs,defaults);pdfZoom=1;pdfMode='auto';pdfCrop=true;put('prefs',prefs);updateTheme();layout(pos);settings()},'link'),btn('快捷键与帮助',help,'link','help'));panel.append(foot)
 }
 function help(){
  showPanel('help','使用帮助');
  panel.append(el('p','text','点击左右书页翻屏，点击中间留白切换工具栏。触控板可滚动翻屏，触摸屏也可横滑。按住拖选文字后，可以划线或写批注。'));
  const rows=[['←  →','上一屏、下一屏'],['空格 / Shift + 空格','下翻、上翻'],['Shift + ←  →','上章、下章（PDF 为单页）'],['1 / 2 / 3','单页、双页、连续滚动'],['C','目录'],['/','全文搜索'],['+  −','调整字号或缩放 PDF'],['B / N','加书签、查看笔记'],['A / D','设置、切换深浅色'],['F / Esc','全屏、退出'],['Home / End','书首、书末']];
+ if(pdf)rows.splice(4,0,['0','智能翻页'],['X','切换自动裁白边']);
  rows.forEach(([key,s])=>{const row=el('div','spread shortcut');row.append(el('kbd','',key),el('span','',s));panel.append(row)});
  panel.append(el('p','hint','导入的书籍、偏好和笔记保存在当前浏览器本地。文件路径变化、无痕窗口或清除网站数据可能导致记录不可用。换设备前可在笔记中导出阅读记录，另行保留书籍原件。'));
  panel.append(el('p','hint','支持 TXT、Markdown、无加密 EPUB 正文，以及 PDF 原版页面。扫描件没有文字时，使用页书签和整页批注。PDF 阅读使用 Mozilla PDF.js（Apache 2.0），文件不上传。'));
@@ -1130,6 +1219,7 @@ document.addEventListener('keydown',e=>{
   ArrowLeft:()=>e.shiftKey?changeChapter(-1):turn(-1),ArrowRight:()=>e.shiftKey?changeChapter(1):turn(1),
   ArrowDown:()=>turn(1),ArrowUp:()=>turn(-1),PageDown:()=>turn(1),PageUp:()=>turn(-1),
   ' ':()=>turn(e.shiftKey?-1:1),Home:()=>go(0),End:()=>go(total-1),
+  '0':()=>{if(pdf)setPref('mode','auto')},x:toggleCrop,
   '1':()=>setPref('mode','single'),'2':()=>setPref('mode','double'),'3':()=>setPref('mode','scroll'),
   a:settings,c:tocPanel,b:()=>toggleMark(),d:night,n:()=>$('notes').click(),f:full,'/':searchPanel,'?':help,
   Escape:()=>{clearSelection();wake()},'+':()=>pdf?zoom(pdfZoom+.2):setPref('font',Math.min(10,prefs.font+1)),

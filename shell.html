@@ -46,7 +46,10 @@
    <button data-mode="single" aria-label="单页翻页" title="单页翻页（1）"><i data-icon="single"></i><span>单页</span></button>
    <button data-mode="scroll" aria-label="连续滚动" title="连续滚动（3）"><i data-icon="scroll"></i><span>滚动</span></button>
  </div>
- <div class="pdfCtrl" id="pdfCtrl" hidden><button id="zoomOut" title="缩小">−</button><button id="zoomInfo" title="适合整页">适合</button><button id="zoomIn" title="放大">＋</button></div>
+ <div class="pdfCtrl" id="pdfCtrl" hidden>
+  <button id="smart" aria-label="智能翻页" title="智能选择单页或双页（0）">智能</button>
+  <button id="crop" aria-label="自动裁白边" title="自动裁白边（X）"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3v14a2 2 0 0 0 2 2h14M3 5h14a2 2 0 0 1 2 2v14M9 9h6v6H9z"/></svg></button>
+  <button id="zoomOut" title="缩小">−</button><button id="zoomInfo" title="适合整页">适合</button><button id="zoomIn" title="放大">＋</button></div>
  <div id="timeline">
    <button id="prevCh" title="上一章（Shift + ←）" aria-label="上一章"><i data-icon="back"></i></button>
    <div class="slide"><input type="range" id="seek" max="10000" value="0" min="0" aria-label="全书进度"><output id="tip" hidden></output></div>

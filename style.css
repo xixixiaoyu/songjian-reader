@@ -35,7 +35,7 @@ button:enabled:active{transform:translateY(1px)}
 #style{font:500 22px Georgia,serif;letter-spacing:-.06em}
 #stage{position:relative;display:flex;justify-content:center;min-width:0;min-height:0}
 #paper{position:relative;align-self:stretch;width:min(calc(100% - clamp(100px,9vw,176px)),1420px);border-radius:5px 7px 7px 5px;background:var(--paper);box-shadow:0 1px 1px #35352624,0 2px var(--paper),0 3px 1px #463a281e,0 4px var(--paper),0 5px 1px #41352915,0 6px 10px #443e300a,0 13px 30px #31332212,0 0 2px #45341c20;min-width:0}
-body:not(.double) #paper{width:min(calc(100% - 104px),905px)}
+body:where(:not(.pdf),.scroll):not(.double) #paper{width:min(calc(100% - 104px),905px)}
 .leaf{position:absolute;top:0;bottom:0;right:0;left:0;pointer-events:none}
 .double .left{right:50%}
 .double .right{left:50%}
@@ -175,7 +175,7 @@ dialog summary{cursor:pointer}
 body.pdf #paper{background:transparent;box-shadow:none}
 body.pdf #paper:before{display:none}
 body.pdf #window{overflow:auto;padding:0;inset:0;scrollbar-width:thin;scrollbar-color:var(--muted) transparent}
-body.pdf .running{left:auto;right:10px;z-index:2;top:8px;height:auto}
+body.pdf .running{left:var(--mark-x,auto);right:10px;z-index:2;top:var(--mark-y,8px);width:36px;height:auto}
 body.pdf .mark{background:var(--surface);box-shadow:0 1px 7px #14170d2e;margin:0;width:36px}
 body.pdf .hair,body.pdf .running>span,body.pdf .folio{display:none}
 #pdfView{flex-direction:row;display:flex;gap:12px;align-items:flex-start;justify-content:safe center;width:max-content;min-width:100%;min-height:100%;margin:auto}
@@ -183,7 +183,17 @@ body.pdf .hair,body.pdf .running>span,body.pdf .folio{display:none}
 .pdfpage{flex:none;position:relative;overflow:hidden;background:var(--surface);box-shadow:0 1px 5px #12241f24;isolation:isolate}
 #pdfView:not(.stacked) .pdfpage{margin-block:auto}
 .pdfpage canvas{display:block}
-[data-theme=night] .pdfpage canvas{filter:brightness(.82)}
+[data-theme=night] .pdfpage{outline:1px solid var(--hair)}
+[data-theme=night] .pdfpage ::highlight(highlights){background-color:#c9804059}
+[data-theme=night] .pdfpage ::highlight(locate){background-color:#6bbebc70}
+body.pdf .check input{margin:0}
+body.pdf .row button{white-space:nowrap}
+.pdfCtrl #smart{font-size:13px}
+.pdfCtrl #crop{padding:0 6px}
+.pdfCtrl #crop .ic{height:18px;width:18px}
+.pdfCtrl :is(#smart,#crop)[aria-pressed=true]{background:var(--paper);color:var(--accent);box-shadow:0 1px 3px #102b2812}
+.pdfCtrl #zoomOut{margin-left:7px}
+@media(min-width:960px) and (max-width:1140px){body.pdf .modeRow button{padding:0 6px}body.pdf #bottom{gap:8px}.pdfCtrl button{padding:0 5px}}
 .pdfpage .msg{position:absolute;inset:30% 7% auto;color:#676f68;font-size:15px;text-align:center}
 .pdfpage .textLayer ::selection{background:rgba(91,155,180,.38);color:transparent}
 .pdfpage .textLayer{user-select:text;-webkit-user-select:text}
