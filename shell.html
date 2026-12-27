@@ -28,16 +28,33 @@ try {
     <svg viewBox="0 0 40 34" fill="none" aria-hidden="true"><circle cx="24" cy="8" r="5" fill="var(--red)"/><path d="M2 22 12 5l6 10 2.5-4L29 23M8 24l7-10m5 10 9-10 8 10" stroke="currentColor" stroke-linejoin="round" stroke-width="1.9"/><path d="m1 26 13 .5 6 2 7-2 12-.5M7 30l7 .2 6 2 7-2 6-.2" stroke="currentColor" stroke-width="1.5"/></svg>
     <b>松间</b><span class="shelftxt">书架</span>
   </button>
+  <button id="returnSpot" title="返回跳转前的位置（R）" aria-label="返回跳转前的位置" hidden><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4 3 10l6 6M4 10h10a6 6 0 0 1 6 6v4"/></svg><span>返回原处</span></button>
   <div class="readTitle"><b id="bookName"></b><span id="bookVol"></span></div>
   <nav class="controls" aria-label="阅读工具">
     <button id="toc" title="章节目录（C）" aria-label="章节目录"><i data-icon="list"></i><span>目录</span></button>
     <button id="find" title="全文搜索（/）" aria-label="全文搜索"><i data-icon="search"></i></button>
     <button id="notes" title="书签与笔记（N）" aria-label="书签与笔记"><i data-icon="note"></i><span>笔记</span></button>
+    <button id="homeHelp" title="使用帮助（?）" aria-label="使用帮助" hidden><i data-icon="help"></i></button>
     <b class="sep"></b><button id="style" title="字体、主题与翻页（A）" aria-label="阅读设置">Aa</button>
     <button id="night" title="切换夜间模式（D）" aria-label="夜间模式"><i data-icon="moon"></i></button>
     <button id="full" title="全屏阅读（F）" aria-label="全屏阅读"><i data-icon="full"></i></button>
   </nav>
 </header>
+<main id="home" hidden aria-label="松间书架">
+  <div id="homeSheet">
+    <div id="homeIntro">
+      <div id="homeArt"></div>
+      <h1>打开一本书</h1>
+      <p>将书籍拖到这里，或从本机选择文件</p>
+    </div>
+    <div id="homeBooks"></div>
+    <div id="homeActions">
+      <button id="homeImport" class="filled"><i data-icon="folder"></i>选择本地书籍</button>
+      <p>TXT · Markdown · EPUB · PDF</p>
+    </div>
+    <p class="localOnly">书籍与阅读记录仅保存在当前浏览器</p>
+  </div>
+</main>
 <main id="stage" aria-label="阅读区">
  <button class="turn chrome" id="prev" title="上一屏（←）" aria-label="上一屏"><i data-icon="prev"></i></button>
  <div id="paper">

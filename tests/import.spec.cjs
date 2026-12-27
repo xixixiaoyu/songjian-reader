@@ -113,6 +113,76 @@ test('EPUB follows spine, keeps plain text and scene breaks, never loads or exec
   expect(requests).toEqual([]);
 });
 
+function groupedEdition(toc, { split=false, extraItem='', encrypted=false } = {}) {
+  return archive({
+    'META-INF/container.xml':'<container><rootfile full-path="OPS/book.opf"/></container>',
+    'OPS/book.opf':`<package version="3.0"><metadata><title>短篇</title></metadata><manifest>
+      <item id="a" href="a%20b.xhtml" media-type="application/xhtml+xml"/>
+      <item id="z" href="z.xhtml" media-type="application/xhtml+xml"/>
+      <item id="n" href="nav/toc.xhtml" media-type="application/xhtml+xml" properties="scripted nav"/>
+      ${extraItem}
+      </manifest><spine><itemref idref="n"/><itemref idref="a"/><itemref idref="z"/></spine></package>`,
+    'OPS/a b.xhtml':`<html><body><h1>春</h1><p>山。</p>${split?'<h1>夏</h1><p>湖。</p>':''}</body></html>`,
+    'OPS/z.xhtml':'<html><body><h1>秋</h1><p>雨。</p></body></html>',
+    'OPS/nav/toc.xhtml':`<html xmlns:epub="http://www.idpf.org/2007/ops"><body>
+        <nav epub:type="landmarks"><ol><li><a href="../z.xhtml">文末</a></li></ol></nav>
+        ${toc}</body></html>`,
+    ...(encrypted ? {'META-INF/encryption.xml':'<encryption><CipherReference URI="OPS/nav/toc.xhtml"/></encryption>'} : {})
+  });
+}
+const volumes = `<nav epub:type="toc"><h2>目录</h2><ol>
+  <li><span>第二卷　南岸</span><ol><li><a href="../z.xhtml">秋雨</a></li></ol></li>
+  <li><span>第一卷　北岸</span><ol><li><a href="../a%20b.xhtml#c1">春山</a></li></ol></li>
+</ol></nav>`;
+
+test('EPUB3 groups come from the TOC, preserving spine order, chapter titles and text', async ({page}) => {
+  const book = await read(page, [['test.epub', groupedEdition(volumes)]]);
+  expect(book.chapters).toEqual([
+    { title:'春', blocks:['山。'], group:'第一卷　北岸' },
+    { title:'秋', blocks:['雨。'], group:'第二卷　南岸' }
+  ]);
+});
+
+test('EPUB3 volume navigation follows reading order and survives reopening', async ({page}) => {
+  await expect(page.locator('html')).not.toHaveClass(/starting/);
+  await page.setInputFiles('#files', { name:'test.epub', mimeType:'application/epub+zip', buffer:groupedEdition(volumes) });
+  await page.getByRole('button', { name:'开始阅读' }).click();
+  await expect(page.locator('#bookVol')).toHaveText('第一卷　北岸');
+  await page.keyboard.press('c');
+  const range = page.getByRole('combobox', { name:'目录范围' });
+  await expect(range.locator('option')).toHaveText([/^第一卷.*北岸/, /^第二卷.*南岸/]);
+  await range.selectOption({ index:1 });
+  await expect(page.locator('.tocRow > span')).toHaveText(['秋']);
+  await page.locator('.tocRow').click();
+  await expect(page).toHaveTitle(/^秋 · 短篇/);
+  await page.reload();
+  await expect(page.locator('#bookVol')).toHaveText('第二卷　南岸');
+  await page.keyboard.press('c');
+  await expect(range).toHaveValue('1');
+  await expect(page.locator('.tocRow[aria-current=true] > span')).toHaveText('秋');
+});
+
+test('split documents and ambiguous links are not guessed into EPUB groups', async ({page}) => {
+  const split = await read(page, [['test.epub', groupedEdition(volumes, { split:true })]]);
+  expect(split.chapters.map(c => c.group)).toEqual([undefined, undefined, '第二卷　南岸']);
+  const conflict = volumes.replace('秋雨</a>', '秋雨</a></li><li><a href="../a%20b.xhtml#c2">夏</a>');
+  const book = await read(page, [['test.epub', groupedEdition(conflict)]]);
+  expect(book.chapters.map(c => c.group)).toEqual([undefined, '第二卷　南岸']);
+});
+
+test('missing, malformed, ambiguous, encrypted or oversized optional TOC preserves the book', async ({page}) => {
+  const extraItem = '<item id="n2" href="nav/other.xhtml" media-type="application/xhtml+xml" properties="nav"/>';
+  for (const epub of [
+    groupedEdition(''), groupedEdition('<nav>'), groupedEdition(volumes + volumes),
+    groupedEdition(volumes, { extraItem }), groupedEdition(volumes, { encrypted:true }),
+    groupedEdition(volumes + ' '.repeat(2 * 1024 * 1024))
+  ]) {
+    expect((await read(page, [['test.epub', epub]])).chapters).toEqual([
+      { title:'春', blocks:['山。'] }, { title:'秋', blocks:['雨。'] }
+    ]);
+  }
+});
+
 test('localized errors for empty, invalid, encrypted and oversized contents and recovery', async ({page}) => {
   for (const entries of [[], [['bad.pdf','hello']], [['bad.md','# 标题\n***']], [['bad.txt','\0binary']],
       [['bad.txt','文字'],['bad.epub','x']], [['bad.epub','xxx']], [['bad.epub',fixture('<foo>')]],

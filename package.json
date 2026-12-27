@@ -7,7 +7,7 @@
     "node": ">=22.13.0"
   },
   "scripts": {
-    "build": "node pdfcore/build.cjs && python3 publish.py --source guide --out songjian.html --title 使用指南 --id songjian-guide-v1",
+    "build": "node pdfcore/build.cjs && python3 publish.py --empty --out songjian.html --id songjian-guide-v1",
     "test": "python3 -B test_publish.py -v && playwright test"
   },
   "devDependencies": {

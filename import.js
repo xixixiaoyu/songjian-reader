@@ -122,7 +122,7 @@
     return utf8.decode(bytes);
   }
 
-  // Only the package and spine documents are inflated. Charge each read (even
+  // Only the package, spine and optional navigation are inflated. Charge each read (even
   // repeated references) and bound the stream independently of declared sizes.
   async function zip(file) {
     check(file.size <= 128 * MiB, 'EPUB 文件不能超过 128 MB。');
@@ -152,7 +152,7 @@
     check(p === end);
     let remaining = 48 * MiB;
 
-    async function read(name) {
+    async function read(name, maxBytes = 12 * MiB) {
       const at = entries.get(name);
       check(at !== undefined, 'EPUB 缺少书目信息或章节文件。');
       const method = u16(at + 10), length = u32(at + 20), size = u32(at + 24), pos = u32(at + 42);
@@ -160,7 +160,7 @@
       check(!((u16(pos + 6) | u16(at + 8)) & 1), '暂不支持加密的 EPUB。');
       const data = pos + 30 + u16(pos + 26) + u16(pos + 28);
       check(data + length <= directory);
-      check(size <= 12 * MiB && size <= remaining, 'EPUB 中单个文本不能超过 12 MB，解压后读取的文本合计不能超过 48 MB。');
+      check(size <= maxBytes && size <= remaining, 'EPUB 中单个文本不能超过 12 MB，解压后读取的文本合计不能超过 48 MB。');
       remaining -= size;
       const bytes = new Uint8Array(buf, data, length);
       if (method === 0) {
@@ -262,6 +262,38 @@
     addChapter(book, heading || fallback, blocks);
   }
 
+  // The spine remains authoritative. Only annotate one-chapter documents
+  // linked once under an explicit top-level heading in the EPUB 3 TOC.
+  function applyGroups(doc, path, singles) {
+    const tocs = Array.from(nodes(doc, 'nav')).filter(nav =>
+      nav.getAttributeNS('http://www.idpf.org/2007/ops', 'type')?.split(/\s+/).includes('toc'));
+    if (tocs.length !== 1 || first(doc, 'base')) return;
+    const lists = Array.from(tocs[0].children).filter(el => el.localName === 'ol');
+    if (lists.length !== 1) return;
+    const groups = new Map();
+    for (const li of lists[0].children) {
+      if (li.localName !== 'li' || li.childElementCount !== 2) continue;
+      const [label, list] = li.children;
+      if (label.localName !== 'span' || list.localName !== 'ol') continue;
+      const title = label.textContent.replace(/[\r\n\t ]+/g, ' ').trim();
+      if (title && title.length <= 100) groups.set(list, title);
+    }
+    const links = nodes(lists[0], 'a');
+    if (!groups.size || links.length > 10000) return;
+    const labels = new Map();
+    for (const link of links) {
+      let target;
+      try { target = resolve(path, link.getAttribute('href') || ''); }
+      catch { continue; }
+      const chapter = singles.get(target);
+      if (!chapter) continue;
+      const li = link.parentElement;
+      const group = li.localName === 'li' && groups.get(li.parentElement);
+      labels.set(chapter, labels.has(chapter) ? null : group);
+    }
+    for (const [chapter, group] of labels) if (group) chapter.group = group;
+  }
+
   async function readEPUB(book, file) {
     const { read, entries } = await zip(file);
     const root = first(xml(await read('META-INF/container.xml')), 'rootfile');
@@ -271,16 +303,19 @@
       const enc = xml(await read('META-INF/encryption.xml'));
       for (const ref of nodes(enc, 'CipherReference')) encrypted.add(resolve('', ref.getAttribute('URI') || ''));
     }
-    const documentAt = async path => {
+    const documentAt = async (path, maxBytes) => {
       check(!encrypted.has(path), '暂不支持有数字版权保护（DRM）或加密正文的 EPUB。');
-      return xml(await read(path));
+      return xml(await read(path, maxBytes));
     };
     const pkg = await documentAt(opf);
     const metadata = first(pkg, 'metadata'), manifest = first(pkg, 'manifest'), spine = first(pkg, 'spine');
     check(metadata && manifest && spine, 'EPUB 书目或阅读顺序不完整。');
     book.title = value(metadata, 'title') || stem(file.name);
     book.author = value(metadata, 'creator') || author(value(metadata, 'source').replace(/^《[^》]+》\s*/, '')) || '';
-    const items = new Map(Array.from(nodes(manifest, 'item'), item => [item.id, item]));
+    const files = Array.from(nodes(manifest, 'item'));
+    const items = new Map(files.map(item => [item.id, item]));
+    const nav = files.filter(item => item.getAttribute('properties')?.split(/\s+/).includes('nav'));
+    const singles = new Map();
     const refs = nodes(spine, 'itemref');
     check(refs.length <= 10000, '章节过多，请分卷导入。');
     for (const ref of refs) {
@@ -291,9 +326,18 @@
           /^(?:cover|nav|toc)$/i.test(item.id) ||
           !/^(?:application\/xhtml\+xml|text\/html)$/i.test(item.getAttribute('media-type'))) continue;
       const path = resolve(opf, item.getAttribute('href') || '');
+      const before = book.chapters.length;
       readPage(book, await documentAt(path));
+      singles.set(path, !singles.has(path) && book.chapters.length === before + 1 ? book.chapters[before] : null);
     }
     check(book.chapters.length, 'EPUB 中未找到可阅读的文字章节，暂不支持纯图片书。');
+    // Read metadata last so even a corrupt TOC cannot consume the spine budget.
+    if (nav.length === 1) {
+      try {
+        const path = resolve(opf, nav[0].getAttribute('href') || '');
+        if (path.length <= 4096) applyGroups(await documentAt(path, 2 * MiB), path, singles);
+      } catch { /* Optional navigation is unusable. Keep the flat chapter list. */ }
+    }
   }
 
   window.readFiles = async files => {

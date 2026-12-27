@@ -1,12 +1,9 @@
 const { test, expect } = require('@playwright/test');
-const path = require('node:path');
-const { pathToFileURL } = require('node:url');
-
-const reader = pathToFileURL(path.resolve(__dirname, '../songjian.html')).href;
+const reader = require('./with-guide.cjs')(test);
 test.use({ viewport: { width: 1920, height: 1050 } });
 
 test('宽屏默认双页和 1.8 倍行距，升级后保留自定义行距', async ({ page }) => {
-  await page.goto(reader);
+  await page.goto(reader());
   await expect(page.locator('[data-mode="double"]')).toHaveAttribute('aria-pressed', 'true');
   const leading = () => page.locator('#flow p').first().evaluate(p => {
     const css = getComputedStyle(p);
@@ -24,7 +21,7 @@ test('宽屏默认双页和 1.8 倍行距，升级后保留自定义行距', asy
 
 test('工具栏静置收起，操作面板和划选时保持可见', async ({ page }) => {
   await page.clock.install();
-  await page.goto(reader);
+  await page.goto(reader());
   const top = page.locator('#top');
   const bottom = page.locator('#bottom');
   const idle = () => page.clock.fastForward(4600);
@@ -57,7 +54,7 @@ test('工具栏静置收起，操作面板和划选时保持可见', async ({ pa
 test('翻页过渡只作用于当前视口，关闭动画和自动隐藏后重载仍然生效', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'no-preference' });
   await page.clock.install();
-  await page.goto(reader);
+  await page.goto(reader());
   // Inspect the just-started animation in the same event loop turn.
   const next = () => page.evaluate(() => {
     document.querySelector('#next').click();
@@ -81,7 +78,7 @@ test('翻页过渡只作用于当前视口，关闭动画和自动隐藏后重�
 
 test('连续按键前后翻屏不跳页，减少动态效果时关闭翻页动画', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'no-preference' });
-  await page.goto(reader);
+  await page.goto(reader());
   const pages = page.locator('#pages');
   await expect(pages).toHaveText(/^1–2 \//);
   for (const key of ['ArrowRight', 'ArrowLeft', 'ArrowRight']) await page.keyboard.press(key);

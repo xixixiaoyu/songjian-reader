@@ -26,3 +26,5 @@
 .pdfSheet > .textLayer[data-main-rotation="90"] {transform:rotate(90deg) translateY(-100%)}
 .pdfSheet > .textLayer[data-main-rotation="180"] {transform:rotate(180deg) translate(-100%,-100%)}
 .pdfSheet > .textLayer[data-main-rotation="270"] {transform:rotate(270deg) translateX(-100%)}
+.pdfpage.failed .msg {color:var(--text);line-height:1.6;overflow-wrap:anywhere}
+.pdfpage.failed button {margin-top:12px;padding-inline:16px}

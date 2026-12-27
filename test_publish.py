@@ -45,6 +45,14 @@ class PublishTest(unittest.TestCase):
         self.assertEqual(run.returncode == 0, success, run.stderr.decode())
         return run.stderr.decode()
 
+    def test_empty(self):
+        self.command = [sys.executable, "kit/publish.py", "--empty", "--out", "build/读书.html", "--id", "same-id"]
+        self.build()
+        out = self.out.read_text().partition(START)[2].split("</script>")[0]
+        self.assertEqual(json.loads(out), {"id": "same-id"})
+        self.command.append("--watch")
+        self.assertIn("--watch", self.build(False))
+
     def test_round_trip(self):
         body = '</ScRiPt><script>恶意内容</script>&\u2028B\u2029C @@APP@@ \\1'
         (self.source / "10-Chapter.MD").write_text("## The End\n\n" + body, encoding="utf-8")

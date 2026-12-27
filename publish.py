@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""将一个目录中的 Markdown 章节打包成单个离线 HTML。仅使用 Python 3 标准库。"""
+"""构建独立的离线阅读器，可选附带一个目录中的 Markdown 章节。"""
 
 import argparse
 import json
@@ -91,9 +91,11 @@ def render(book):
 
 
 def publish(args, state):
-    chapters = read_chapters(state)
-    html = render(dict(id=args.id, title=args.title, volume=args.volume,
-                       author=args.author, chapters=chapters))
+    chapters = [] if args.empty else read_chapters(state)
+    payload = dict(id=args.id)
+    if chapters:
+        payload.update(title=args.title, volume=args.volume, author=args.author, chapters=chapters)
+    html = render(payload)
     out = args.out
     if out.exists() and out.read_bytes() == html:
         print(f"未变化，保留 {out}（{len(chapters)} 章）", flush=True)
@@ -102,7 +104,7 @@ def publish(args, state):
     with tempfile.TemporaryDirectory(dir=out.parent) as temp:
         path = Path(temp) / out.name
         path.write_bytes(html)
-        if snapshot(args.source) != state:
+        if not args.empty and snapshot(args.source) != state:
             raise ValueError("构建期间源文件有变化，请重试")
         path.replace(out)
     print(f"已生成 {out}（{len(chapters)} 章）", flush=True)
@@ -128,23 +130,27 @@ def watch(args):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--source", type=Path, required=True, help="章节目录，按文件名自然排序，每章一个 .md 文件")
+    mode = parser.add_mutually_exclusive_group(required=True)
+    mode.add_argument("--source", type=Path, help="章节目录，按文件名自然排序，每章一个 .md 文件")
+    mode.add_argument("--empty", action="store_true", help="不附带书籍，保留指定书架标识")
     parser.add_argument("--out", type=Path, required=True, help="输出的 HTML 路径")
-    parser.add_argument("--title", required=True, help="书名")
+    parser.add_argument("--title", default="", help="书名")
     parser.add_argument("--volume", default="", help="卷名")
     parser.add_argument("--author", default="", help="作者")
     parser.add_argument("--id", required=True, help="阅读进度标识。同一本书追更时保持不变")
     parser.add_argument("--watch", action="store_true", help="在前台跟踪源目录变化并重新生成 HTML")
     args = parser.parse_args()
-    if not args.id.strip() or not args.title.strip():
-        parser.error("书名和阅读进度标识不能为空")
+    if not args.id.strip() or (not args.empty and not args.title.strip()):
+        parser.error("须指定书架标识，随书打包还须指定书名")
+    if args.empty and (args.watch or args.title or args.author or args.volume):
+        parser.error("空书架不接受 --watch 或书稿信息")
     if args.out.suffix.casefold() not in {".html", ".htm"} or args.out.resolve() == HERE / "shell.html":
         parser.error("输出必须是独立的 HTML 文件")
     try:
         if args.watch:
             watch(args)
         else:
-            publish(args, snapshot(args.source))
+            publish(args, None if args.empty else snapshot(args.source))
     except (ValueError, OSError) as e:
         parser.error(str(e))
     except KeyboardInterrupt:

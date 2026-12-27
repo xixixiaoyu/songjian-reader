@@ -1,11 +1,8 @@
 const { test, expect } = require('@playwright/test');
-const path = require('node:path');
-const { pathToFileURL } = require('node:url');
-
-const reader = pathToFileURL(path.resolve(__dirname, '../songjian.html')).href;
+const reader = require('./with-guide.cjs')(test);
 
 async function start(page, file) {
-  await page.goto(reader);
+  await page.goto(reader());
   const first = page.locator('#flow p').first();
   await expect(first).toBeVisible();
   const embedded = { title: await page.locator('#bookName').innerText(), text: await first.innerText() };
@@ -74,7 +71,7 @@ test('目标书籍暂时不可用时，保留续读记录，允许重试或返�
     localStorage.setItem('songjian.2.last', JSON.stringify('missing-book'));
     localStorage.setItem('songjian.2.prefs', JSON.stringify({ theme: 'night' }));
   });
-  await page.goto(reader);
+  await page.goto(reader());
   await expect(page.getByRole('button', { name: '重试' })).toBeVisible();
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'night');
   await expect(page.locator('#flow p')).toHaveCount(0);
